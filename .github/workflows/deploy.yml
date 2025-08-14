@@ -1,0 +1,52 @@
+name: Deploy Seckill-Web
+on:
+  workflow_dispatch
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      # 1. 拉取代码
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      # 2. 安装 JDK
+      - name: Setup JDK
+        uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+
+      # 3. 构建后端 Jar 包
+      - name: Build jar
+        run: |
+          mvn clean package -DskipTests
+
+      # 4. 登录 Docker Hub（也可以换成阿里云、GitLab Registry）
+      - name: Login to Docker Hub
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKER_USERNAME }}
+          password: ${{ secrets.DOCKER_PASSWORD }}
+
+      # 5. 构建并推送镜像
+      - name: Build and push Docker image
+        run: |
+          docker build -t ${{ secrets.DOCKER_USERNAME }}/seckill-web:latest .
+          docker push ${{ secrets.DOCKER_USERNAME }}/seckill-web:latest
+
+      # 6. SSH 到远程服务器，拉取并运行容器
+      - name: Deploy on remote server
+        uses: appleboy/ssh-action@v1
+        with:
+          host: ${{ secrets.SERVER_IP }}
+          username: ubuntu
+          key: ${{ secrets.SSH_PRIVATE_KEY }}
+          script: |
+            docker stop seckill-web || true
+            docker rm seckill-web || true
+            docker pull ${{ secrets.DOCKER_USERNAME }}/seckill-web:latest
+            docker run -d --name seckill-web \
+              --network seckill_network_0 \
+              -p 8080:8080 \
+              --restart=always \
+              ${{ secrets.DOCKER_USERNAME }}/seckill-web:latest
